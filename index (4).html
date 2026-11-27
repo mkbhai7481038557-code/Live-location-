@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Location Tracker</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 15px;
+        }
+        .card {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            max-width: 420px;
+            width: 100%;
+            text-align: center;
+        }
+        input {
+            width: 100%;
+            padding: 12px;
+            margin: 12px 0;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            box-sizing: border-box;
+            font-size: 14px;
+            background: #f9f9f9;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 12px;
+            width: 100%;
+            border-radius: 6px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .result-box {
+            margin-top: 20px;
+            padding: 15px;
+            background: #e9f7ef;
+            border: 1px solid #c3e6cb;
+            border-radius: 8px;
+            display: none;
+        }
+        .map-btn {
+            display: inline-block;
+            margin-top: 10px;
+            background: #28a745;
+            color: white;
+            padding: 12px 18px;
+            text-decoration: none;
+            border-radius: 6px;
+            font-weight: bold;
+        }
+        .status-waiting {
+            margin-top: 15px;
+            color: #666;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="card" id="app"></div>
+
+<script>
+    // आपका Firebase Realtime Database URL
+    const FIREBASE_URL = "https://live-location-tracking-15442-default-rtdb.firebaseio.com";
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const trackId = urlParams.get('id');
+    const app = document.getElementById('app');
+
+    // MODE 1: जब दूसरा व्यक्ति आपके भेजे लिंक को खोलेगा
+    if (trackId) {
+        app.innerHTML = `
+            <h2>📍 लोकेशन शेयरिंग</h2>
+            <p id="msg">कृपया ब्राउज़र में <b>Allow</b> पर क्लिक करें...</p>
+        `;
+
+        if (navigator.geolocation) {
+            navigator.geolocation.watchPosition(
+                (pos) => {
+                    const data = {
+                        lat: pos.coords.latitude,
+                        lon: pos.coords.longitude,
+                        time: new Date().toLocaleTimeString()
+                    };
+
+                    // Firebase में लाइव लोकेशन सेव करना
+                    fetch(`${FIREBASE_URL}/locations/${trackId}.json`, {
+                        method: 'PUT',
+                        body: JSON.stringify(data)
+                    }).then(() => {
+                        document.getElementById('msg').innerText = "✅ लोकेशन कनेक्ट हो गई है।";
+                    });
+                },
+                (err) => {
+                    document.getElementById('msg').innerText = "❌ लोकेशन ब्लॉक है। कृपया फोन का GPS ऑन करें और Allow दबाएं।";
+                },
+                { enableHighAccuracy: true, maximumAge: 0 }
+            );
+        } else {
+            document.getElementById('msg').innerText = "आपका ब्राउज़र लोकेशन सपोर्ट नहीं करता।";
+        }
+    } 
+    // MODE 2: जब आप खुद पेज खोलेंगे (लिंक बनाने और लोकेशन देखने के लिए)
+    else {
+        const newId = "user_" + Math.floor(100000 + Math.random() * 900000);
+        const shareLink = `${window.location.origin}${window.location.pathname}?id=${newId}`;
+
+        app.innerHTML = `
+            <h2>🔗 लाइव ट्रैकिंग लिंक</h2>
+            <p>नीचे दिया गया लिंक कॉपी करें और दूसरे व्यक्ति को भेजें:</p>
+            <input type="text" id="shareInput" value="${shareLink}" readonly>
+            <button onclick="copyLink()">लिंक कॉपी करें</button>
+
+            <p class="status-waiting" id="waitMsg">⏳ दूसरे व्यक्ति द्वारा लिंक खोलने का इंतज़ार है...</p>
+
+            <div class="result-box" id="liveResult">
+                <h3 style="margin-top:0; color:#155724;">🟢 लाइव लोकेशन मिल गई!</h3>
+                <p id="coords"></p>
+                <a id="gmapLink" class="map-btn" href="#" target="_blank">Google Maps पर लाइव देखें ↗</a>
+            </div>
+        `;
+
+        // हर 3 सेकंड में Firebase से नई लोकेशन चेक करना
+        setInterval(() => {
+            fetch(`${FIREBASE_URL}/locations/${newId}.json`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data && data.lat) {
+                        document.getElementById('waitMsg').style.display = 'none';
+                        document.getElementById('liveResult').style.display = 'block';
+                        document.getElementById('coords').innerHTML = `
+                            <strong>Latitude:</strong> ${data.lat}<br>
+                            <strong>Longitude:</strong> ${data.lon}<br>
+                            <small>आखिरी अपडेट: ${data.time}</small>
+                        `;
+                        document.getElementById('gmapLink').href = `https://www.google.com/maps?q=${data.lat},${data.lon}`;
+                    }
+                });
+        }, 3000);
+    }
+
+    function copyLink() {
+        const input = document.getElementById('shareInput');
+        input.select();
+        input.setSelectionRange(0, 99999);
+        navigator.clipboard.writeText(input.value);
+        alert("लिंक कॉपी हो गया! अब इसे WhatsApp पर भेजें।");
+    }
+</script>
+
+</body>
+</html>
